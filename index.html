@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đại Chiến Hành Lang</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+            overflow: hidden; /* Chống cuộn trang khi chơi */
+        }
+        h1 {
+            color: #d32f2f;
+            text-transform: uppercase;
+            text-shadow: 2px 2px #ffc107;
+            font-size: 32px;
+            margin-top: 0;
+        }
+        /* Màn hình chọn nhân vật */
+        #ui-layer {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            transition: opacity 0.5s;
+        }
+        .character-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .character-card {
+            background: #e3f2fd;
+            border: 3px solid transparent;
+            border-radius: 10px;
+            padding: 10px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .character-card:hover { transform: translateY(-5px); }
+        .character-card.selected {
+            border-color: #4caf50;
+            background: #c8e6c9;
+            transform: scale(1.05);
+        }
+        .avatar-placeholder { font-size: 40px; }
+        .char-name { font-weight: bold; color: #333; margin-top: 5px;}
+        
+        #start-btn {
+            margin-top: 20px;
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            background-color: #ff5722;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+        #start-btn:disabled { background-color: #ccc; cursor: not-allowed; }
+
+        /* Màn hình Game chính */
+        #game-layer {
+            display: none;
+            margin-top: 20px;
+        }
+        canvas {
+            background-color: #fffde7;
+            border: 4px solid #5d4037;
+            border-radius: 10px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.3);
+            display: block;
+            margin: 0 auto;
+        }
+        #instructions {
+            margin-top: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #d32f2f;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <h1>Đại Chiến Hành Lang</h1>
+        <p>Chọn "Chiến thần" của bạn!</p>
+        <div class="character-grid" id="character-grid"></div>
+        <button id="start-btn" disabled>CHỌN NHÂN VẬT ĐỂ BẮT ĐẦU</button>
+    </div>
+
+    <div id="game-layer">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="instructions">Bấm phím SPACE (Dấu cách) hoặc CLICK CHUỘT để Nhảy!</div>
+    </div>
+
+    <script>
+        // --- PHẦN 1: GIAO DIỆN CHỌN NHÂN VẬT ---
+        const characters = [
+            { name: "Bồn Lằn", icon: "👦🏻" }, { name: "Khôn Lòi", icon: "👱🏼‍♂️" }, { name: "Tồn Lòn", icon: "🧑🏽‍🦱" },
+            { name: "Lôn Lình", icon: "👧🏻" }, { name: "Hộn Lành", icon: "👩🏼" }, { name: "Thôn Lừ", icon: "👩🏻‍🦰" },
+            { name: "Ngôn Lằn", icon: "👱🏼‍♀️" }, { name: "Nhôn Lì", icon: "👩🏽‍🦱" }, { name: "Acid", icon: "👩🏻‍🎤" }
+        ];
+
+        const grid = document.getElementById('character-grid');
+        const startBtn = document.getElementById('start-btn');
+        let selectedIcon = "";
+
+        characters.forEach(char => {
+            const card = document.createElement('div');
+            card.className = 'character-card';
+            card.innerHTML = `<div class="avatar-placeholder">${char.icon}</div><div class="char-name">${char.name}</div>`;
+            card.addEventListener('click', () => {
+                document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected'));
+                card.classList.add('selected');
+                selectedIcon = char.icon;
+                startBtn.disabled = false;
+                startBtn.textContent = `VÀO GAME CÙNG ${char.name.toUpperCase()}`;
+            });
+            grid.appendChild(card);
+        });
+
+        startBtn.addEventListener('click', () => {
+            document.getElementById('ui-layer').style.display = 'none';
+            document.getElementById('game-layer').style.display = 'block';
+            startGame();
+        });
+
+        // --- PHẦN 2: LÕI GAME (GAME ENGINE) ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Biến môi trường
+        let gameFrame = 0;
+        let score = 0;
+        let hp = 100;
+        let gameOver = false;
+
+        // Kẻ thù & Vật phẩm
+        const enemies = ["Yến 😒", "Mai Hân 🙄", "Bảo 😠", "Vương 😈"];
+        let obstaclesArray = [];
+        let itemsArray = [];
+
+        // Đối tượng Nhân vật chính
+        const player = {
+            x: 50,
+            y: 300,
+            width: 40,
+            height: 40,
+            vy: 0, // Vận tốc trục Y (nhảy)
+            gravity: 0.8,
+            jumpPower: -15,
+            grounded: false
+        };
+
+        // Hàm Nhảy
+        function jump() {
+            if (player.grounded) {
+                player.vy = player.jumpPower;
+                player.grounded = false;
+            }
+        }
+
+        // Bắt sự kiện Nhảy
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') jump();
+        });
+        canvas.addEventListener('mousedown', jump);
+
+        // Class Chướng ngại vật (Học sinh cá biệt)
+        class Obstacle {
+            constructor() {
+                this.x = canvas.width;
+                this.y = 300;
+                this.width = 40;
+                this.height = 40;
+                this.speed = 5 + Math.random() * 3; // Tốc độ chạy random
+                this.name = enemies[Math.floor(Math.random() * enemies.length)];
+            }
+            update() { this.x -= this.speed; }
+            draw() {
+                ctx.font = "20px Arial";
+                ctx.fillStyle = "black";
+                ctx.fillText(this.name, this.x, this.y - 10);
+                ctx.font = "40px Arial";
+                ctx.fillText("🚶‍♂️", this.x, this.y + 30);
+            }
+        }
+
+        // Class Vật phẩm
+        class Item {
+            constructor(type) {
+                this.x = canvas.width;
+                this.y = 200 + Math.random() * 50; // Trôi nổi trên không
+                this.width = 30;
+                this.height = 30;
+                this.speed = 4;
+                this.type = type; // "milk" hoặc "energy"
+            }
+            update() { this.x -= this.speed; }
+            draw() {
+                ctx.font = "30px Arial";
+                if (this.type === 'milk') ctx.fillText("🥛", this.x, this.y + 25);
+                if (this.type === 'energy') ctx.fillText("🥤", this.x, this.y + 25);
+            }
+        }
+
+        // Xử lý tạo và vẽ Chướng ngại vật / Vật phẩm
+        function handleObjects() {
+            // Cứ sau 100 frame thì tỉ lệ ra địch/vật phẩm ngẫu nhiên
+            if (gameFrame % 120 === 0) {
+                obstaclesArray.push(new Obstacle());
+            }
+            if (gameFrame % 300 === 0) {
+                itemsArray.push(new Item(Math.random() > 0.5 ? 'milk' : 'energy'));
+            }
+
+            // Vẽ và cập nhật Địch
+            for (let i = 0; i < obstaclesArray.length; i++) {
+                obstaclesArray[i].update();
+                obstaclesArray[i].draw();
+
+                // Xử lý Va chạm với địch
+                if (
+                    player.x < obstaclesArray[i].x + obstaclesArray[i].width &&
+                    player.x + player.width > obstaclesArray[i].x &&
+                    player.y < obstaclesArray[i].y + obstaclesArray[i].height &&
+                    player.y + player.height > obstaclesArray[i].y
+                ) {
+                    hp -= 20; // Trừ máu
+                    obstaclesArray.splice(i, 1);
+                    i--;
+                    if (hp <= 0) gameOver = true;
+                } else if (obstaclesArray[i].x + obstaclesArray[i].width < 0) {
+                    // Cỏ vượt qua địch được cộng điểm
+                    score += 10;
+                    obstaclesArray.splice(i, 1);
+                    i--;
+                }
+            }
+
+            // Vẽ và cập nhật Vật phẩm
+            for (let i = 0; i < itemsArray.length; i++) {
+                itemsArray[i].update();
+                itemsArray[i].draw();
+
+                // Va chạm với vật phẩm
+                if (
+                    player.x < itemsArray[i].x + itemsArray[i].width &&
+                    player.x + player.width > itemsArray[i].x &&
+                    player.y < itemsArray[i].y + itemsArray[i].height &&
+                    player.y + player.height > itemsArray[i].y
+                ) {
+                    if (itemsArray[i].type === 'milk') hp = Math.min(100, hp + 20);
+                    if (itemsArray[i].type === 'energy') score += 50;
+                    itemsArray.splice(i, 1);
+                    i--;
+                }
+            }
+        }
+
+        // Vẽ UI Máu và Điểm
+        function drawUI() {
+            ctx.fillStyle = "black";
+            ctx.font = "20px Arial";
+            ctx.fillText("Điểm: " + score, 20, 30);
+            
+            // Thanh máu
+            ctx.fillText("HP:", 20, 60);
+            ctx.fillStyle = "red";
+            ctx.fillRect(60, 45, 100, 20);
+            ctx.fillStyle = "#4caf50";
+            ctx.fillRect(60, 45, hp, 20);
+        }
+
+        // Vòng lặp Game chính (Game Loop)
+        function animate() {
+            if (gameOver) {
+                ctx.fillStyle = "rgba(0,0,0,0.7)";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = "white";
+                ctx.font = "40px Arial";
+                ctx.fillText("BẠN ĐÃ BỊ LÊN SỔ ĐẦU BÀI!", 150, 200);
+                ctx.font = "20px Arial";
+                ctx.fillText("Nhấn F5 để chơi lại", 320, 250);
+                return; // Dừng game
+            }
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Xử lý Vật lý của Nhân vật chính
+            player.vy += player.gravity;
+            player.y += player.vy;
+            if (player.y >= 300) {
+                player.y = 300;
+                player.grounded = true;
+                player.vy = 0;
+            }
+
+            // Vẽ Nhân vật chính
+            ctx.font = "45px Arial";
+            ctx.fillText(selectedIcon, player.x, player.y + 35); // Emoji nhô lên tí cho khớp hitbox
+
+            // Xử lý Chướng ngại vật và UI
+            handleObjects();
+            drawUI();
+
+            gameFrame++;
+            requestAnimationFrame(animate); // Chạy khung hình tiếp theo
+        }
+
+        // Kích hoạt Game
+        function startGame() {
+            score = 0;
+            hp = 100;
+            gameOver = false;
+            obstaclesArray = [];
+            itemsArray = [];
+            animate();
+        }
+    </script>
+</body>
+</html>
